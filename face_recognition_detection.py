@@ -40,6 +40,7 @@ import time
 import threading
 import logging
 import os
+import json
 from collections import deque
 from datetime import datetime
 
@@ -67,10 +68,12 @@ ALERT_COOLDOWN  = int(os.environ.get("ALERT_COOLDOWN",   "6"))
 ANGLE_THRESHOLD = float(os.environ.get("ANGLE_THRESHOLD","28"))
 ANGLE_DELTA     = float(os.environ.get("ANGLE_DELTA",    "15"))
 LOG_PATH        = os.environ.get("LOG_PATH",        "incidents.log")
+JSONL_PATH      = os.environ.get("JSONL_PATH",      "incidents.jsonl")
 CAMERA_INDEX    = int(os.environ.get("CAMERA_INDEX",     "0"))
 
 PERSON_CLASS_ID = 15
 ANGLE_HISTORY_LEN = 8
+TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 # ---------------------------------------------------------------------------
 # LOGGING
@@ -78,7 +81,7 @@ ANGLE_HISTORY_LEN = 8
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s  %(levelname)-8s  %(message)s",
-    datefmt="%Y-%m-%d %H:%M:%S",
+    datefmt=TIMESTAMP_FORMAT,
 )
 logger = logging.getLogger(__name__)
 
@@ -86,7 +89,7 @@ logger = logging.getLogger(__name__)
 incident_logger = logging.getLogger("incidents")
 incident_logger.setLevel(logging.INFO)
 _fh = logging.FileHandler(LOG_PATH, encoding="utf-8")
-_fh.setFormatter(logging.Formatter("%(asctime)s  %(message)s", datefmt="%Y-%m-%d %H:%M:%S"))
+_fh.setFormatter(logging.Formatter("%(asctime)s  %(message)s", datefmt=TIMESTAMP_FORMAT))
 incident_logger.addHandler(_fh)
 
 # ---------------------------------------------------------------------------
@@ -159,14 +162,27 @@ def recognize_person(person_crop_bgr) -> tuple:
 
 
 def log_incident(frame_no: int, person_id: int, name: str, angle: float) -> None:
-    """Write an incident record to the incident log file."""
-    ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    """Write an incident record to the text log and the JSON-lines file."""
+    ts = datetime.now().strftime(TIMESTAMP_FORMAT)
     msg = (
         f"INCIDENT frame={frame_no} person_id={person_id} "
         f"name={name!r} angle={angle:.1f}deg time={ts}"
     )
     incident_logger.info(msg)
     logger.warning("SPITTING DETECTED  person_id=%d  name=%s  angle=%.1f°", person_id, name, angle)
+
+    record = {
+        "timestamp": ts,
+        "frame": frame_no,
+        "person_id": person_id,
+        "name": name,
+        "angle": round(angle, 1),
+    }
+    try:
+        with open(JSONL_PATH, "a", encoding="utf-8") as jf:
+            jf.write(json.dumps(record) + "\n")
+    except OSError as exc:
+        logger.warning("Could not write to %s: %s", JSONL_PATH, exc)
 
 
 # ---------------------------------------------------------------------------

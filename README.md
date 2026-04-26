@@ -1,7 +1,8 @@
 # Spitting Detection System
 
 Real-time spitting-like action detection using computer vision, with optional
-face recognition to identify individuals involved in incidents.
+face recognition to identify individuals involved in incidents and a live web
+dashboard to monitor them.
 
 ---
 
@@ -14,6 +15,7 @@ face recognition to identify individuals involved in incidents.
 | **Multi-person detection + face recognition** | `face_recognition_detection.py` ✨ |
 | Face database management | `face_db.py` |
 | Face enrollment utility | `enroll_face.py` |
+| **Live incident dashboard** | `dashboard.py` ✨ |
 
 ---
 
@@ -65,14 +67,48 @@ python enroll_face.py --remove "Alice"
 python face_recognition_detection.py
 ```
 
-Press **Q** to quit.  All spitting incidents are logged to `incidents.log`.
+Press **Q** to quit. Incidents are written to `incidents.log` (human-readable)
+and `incidents.jsonl` (machine-readable, used by the dashboard).
+
+### 3 – Open the live dashboard
+
+In a second terminal:
+
+```bash
+python dashboard.py
+```
+
+Then open **http://localhost:5000** in your browser.
+
+The dashboard auto-refreshes every 5 seconds and shows:
+
+- **Summary cards** — total incidents, unique persons involved, time of last incident
+- **Persons Summary** — per-person incident count, average and max bend angle, first/last seen timestamps
+- **Incident History** — full table of every detected incident (most-recent first)
+
+---
+
+## Dashboard screenshot
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│  🛡 Spitting Detection Dashboard          Last updated: 14:32:09        │
+├──────────────────┬──────────────────────┬───────────────────────────────┤
+│  12 Total        │  3 Persons Involved  │  2025-04-26 14:32:07 Last     │
+│  Incidents       │                      │  Incident                     │
+├──────────────────┴──────────────────────┴───────────────────────────────┤
+│  Persons Summary             │  Incident History                        │
+│  Alice  ████  7  34.2°       │  14:32:07  Alice   frame 1542  35.1°    │
+│  Bob    ██    3  29.8°       │  14:31:55  Bob     frame 1489  30.2°    │
+│  Unknown █    2  28.5°       │  …                                       │
+└──────────────────────────────┴──────────────────────────────────────────┘
+```
 
 ---
 
 ## Configuration
 
-The enhanced detection script reads the following environment variables
-(all optional – sensible defaults are used if not set):
+### Detection script (`face_recognition_detection.py`)
 
 | Variable | Default | Description |
 |---|---|---|
@@ -82,13 +118,24 @@ The enhanced detection script reads the following environment variables
 | `ALERT_COOLDOWN` | `6` | Seconds between repeated alerts per person |
 | `ANGLE_THRESHOLD` | `28` | Neck-head angle (°) that triggers detection |
 | `ANGLE_DELTA` | `15` | Minimum angle swing over history window |
-| `LOG_PATH` | `incidents.log` | Path to the incident log file |
+| `LOG_PATH` | `incidents.log` | Human-readable incident log |
+| `JSONL_PATH` | `incidents.jsonl` | Machine-readable incident log (used by dashboard) |
 | `CAMERA_INDEX` | `0` | Webcam device index |
 
-Example – stricter face recognition and longer cooldown:
+### Dashboard (`dashboard.py`)
+
+| Variable | Default | Description |
+|---|---|---|
+| `JSONL_PATH` | `incidents.jsonl` | Incident data file |
+| `DASHBOARD_HOST` | `127.0.0.1` | Bind address |
+| `DASHBOARD_PORT` | `5000` | Port |
+| `DASHBOARD_DEBUG` | `0` | Flask debug mode (`1` = on) |
+
+Example – stricter face recognition, longer cooldown, dashboard on all interfaces:
 
 ```bash
-FACE_TOLERANCE=0.45 ALERT_COOLDOWN=10 python face_recognition_detection.py
+FACE_TOLERANCE=0.45 ALERT_COOLDOWN=10 python face_recognition_detection.py &
+DASHBOARD_HOST=0.0.0.0 python dashboard.py
 ```
 
 ---
@@ -100,6 +147,7 @@ FACE_TOLERANCE=0.45 ALERT_COOLDOWN=10 python face_recognition_detection.py
 ├── face_recognition_detection.py  # Enhanced main detection script
 ├── face_db.py                     # Face database (storage & recognition)
 ├── enroll_face.py                 # CLI tool to enroll / manage faces
+├── dashboard.py                   # Flask web dashboard
 ├── pose_spit_multi2.py            # Original multi-person detection
 ├── pose_spit_alert_audio.py       # Original single-person detection
 ├── pose_multi_person_alert.py     # Earlier multi-person prototype
@@ -107,19 +155,24 @@ FACE_TOLERANCE=0.45 ALERT_COOLDOWN=10 python face_recognition_detection.py
 ├── MobileNetSSD_deploy.prototxt   # Person detector architecture
 ├── MobileNetSSD_deploy.caffemodel # Person detector weights
 ├── alert_strict.mp3               # Alert sound
-├── incidents.log                  # Auto-generated incident log
+├── incidents.log                  # Auto-generated human-readable log
+├── incidents.jsonl                # Auto-generated machine-readable log
 ├── face_database.pkl              # Auto-generated face database
 └── requirements.txt
 ```
 
 ---
 
-## Incident Log Format
+## Incident Log Formats
 
-Each detected spitting event produces a line in `incidents.log`:
-
+**incidents.log** (human-readable):
 ```
 2025-04-26 14:32:07  INCIDENT frame=1542 person_id=1 name='Alice' angle=34.2deg time=2025-04-26 14:32:07
+```
+
+**incidents.jsonl** (one JSON object per line, consumed by the dashboard):
+```json
+{"timestamp": "2025-04-26 14:32:07", "frame": 1542, "person_id": 1, "name": "Alice", "angle": 34.2}
 ```
 
 ---
@@ -132,12 +185,15 @@ Each detected spitting event produces a line in `incidents.log`:
 3. **Face recognition** – `face_recognition` encodes the face inside the
    bounding-box and compares it against the `FaceDatabase`.
 4. **Alert** – When a spitting-like action is detected the identified person's
-   name is shown on screen, an audio alert plays, and the incident is logged.
+   name is shown on screen, an audio alert plays, and the incident is written to
+   both log files.
+5. **Dashboard** – A Flask web server reads `incidents.jsonl` and serves a
+   live-updating dashboard at `http://localhost:5000`.
 
 ---
 
 ## Backward Compatibility
 
 The original scripts (`pose_spit_alert_audio.py`, `pose_spit_multi2.py`,
-`pose_multi_person_alert.py`) are **unchanged**.  Face recognition is an
-additive enhancement provided by the new files listed above.
+`pose_multi_person_alert.py`) are **unchanged**. Face recognition and the
+dashboard are additive enhancements provided by the new files listed above.

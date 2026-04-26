@@ -3,3 +3,4 @@ mediapipe
 playsound
 face_recognition
 numpy
+flask
